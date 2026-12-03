@@ -55,8 +55,19 @@ button:disabled{opacity:.5;cursor:not-allowed}
 .fine{font-size:14px;color:var(--mute);margin:14px 0 0}
 .msg{margin:14px 0 0;min-height:1.5em}.msg.ok{color:var(--ok)}.msg.err{color:var(--err)}
 .app{display:grid;grid-template-columns:340px minmax(0,1fr);gap:28px;align-items:start}
-.rail{position:sticky;top:16px;max-height:calc(100vh - 32px);display:flex;flex-direction:column}
+.rail{position:sticky;top:16px;max-height:calc(100vh - 32px);display:flex;flex-direction:column;color-scheme:dark;
+  --bg:#141414;--panel:#1c1c1c;--line:#2b2b2b;--ink:#ffffff;--mute:#a3a3a3;--acc:#33ffee;--accInk:#000000;--ok:#33ffee;--err:#ff8f6b;
+  background:radial-gradient(130% 55% at 100% 0%,rgba(51,255,238,.16),transparent 62%),radial-gradient(90% 40% at 0% 100%,rgba(51,255,238,.08),transparent 70%),#000;
+  color:var(--ink);border-radius:18px;padding:20px 16px 14px;box-shadow:0 18px 40px -24px rgba(0,0,0,.6)}
+.rail::before{content:"";display:block;height:26px;margin:-4px 0 12px;opacity:.55;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='26' viewBox='0 0 120 26'%3E%3Cpath d='M0 13 Q15 3 30 13 T60 13 T90 13 T120 13' fill='none' stroke='%2333ffee' stroke-width='1.6'/%3E%3Cpath d='M0 19 Q15 11 30 19 T60 19 T90 19 T120 19' fill='none' stroke='%23ffffff' stroke-opacity='.35' stroke-width='1.2'/%3E%3C/svg%3E") repeat-x left center/120px 26px}
 .rail form{margin-bottom:16px}
+.rail .f{color:#fff}
+.rail input[type=search],.rail input[type=url]{background:#121212;border-color:#2e2e2e}
+.rail input::placeholder{color:#7d7d7d}
+.rail .pl:hover{background:#141414}
+.rail .pl.on{background:#0f1f1e;border-color:var(--acc)}
+.rail .cv{background:#222;color:#bbb}
+.rail button{border-color:#333}
 .selbar{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:8px 0 0;font-size:14px;color:var(--mute)}
 .selbar span{margin-right:auto}
 .rail ul{list-style:none;margin:6px 0 0;padding:0 4px 0 0;overflow:auto;display:grid;gap:2px}
@@ -95,7 +106,7 @@ button:disabled{opacity:.5;cursor:not-allowed}
 .flip{display:flex;align-items:center;justify-content:center;gap:clamp(12px,3vw,28px);min-height:300px;border:1px dashed var(--line);border-radius:16px;font-weight:800;font-size:clamp(40px,7vw,76px);font-variant-numeric:tabular-nums;color:var(--mute)}
 .flip span:last-child{color:var(--acc)}
 .flip svg{width:clamp(36px,6vw,60px);height:auto;flex:none}
-@media(max-width:860px){.app{grid-template-columns:minmax(0,1fr)}.rail{position:static;max-height:none}.rail ul{max-height:46vh}.dh .cv{width:72px;height:72px}}
+@media(max-width:860px){.app{grid-template-columns:minmax(0,1fr)}.rail{position:static;max-height:none}.rail ul{max-height:52vh}.dh .cv{width:72px;height:72px}}
 @media(prefers-reduced-motion:no-preference){.tl.anim li{animation:rise .35s ease both;animation-delay:calc(var(--i) * 16ms)}}
 @keyframes rise{from{opacity:0;transform:translateY(6px)}}
 </style>
@@ -360,12 +371,13 @@ async function applyOrder(pid, target) {
   progress("Checking the new order", 1, 1);
   return same(await loadItems(pid, false), target);
 }
-async function reverseOne(p, mode) {
+async function reverseOne(p, mode, plan = {}) {
   progress("Reading the playlist", 0, 1);
   const items = await loadItems(p.id, false);
   if (items.length < 2) return { s: "ok", text: "Nothing to reverse (" + n(items.length) + ")" };
   if (mode === "inplace" && p.owned) {
     if (items.some(x => !x.itemId)) throw new Error("TIDAL did not return the item IDs needed for reordering.");
+    plan.original = items;
     const target = items.slice().reverse();
     if (!await applyOrder(p.id, target)) throw new Error("The final order did not check out. Reload and try again.");
     undoLog.push({ kind: "order", pid: p.id, order: items });
@@ -378,6 +390,7 @@ async function reverseOne(p, mode) {
     name: p.name.slice(0, 238) + " (reversed)", description: ("Reversed copy of " + p.name).slice(0, 500), accessType: p.access === "PUBLIC" ? "PUBLIC" : "UNLISTED" } } } });
   const nid = res.data?.id;
   if (!nid) throw new Error("TIDAL did not return the new playlist.");
+  plan.nid = nid;
   undoLog.push({ kind: "copy", pid: nid, from: p.id });
   for (let i = 0; i < target.length; i += 50) {
     await api("/playlists/" + enc(nid) + "/relationships/items", { method: "POST", body: { data: target.slice(i, i + 50).map(x => ({ id: x.id, type: x.type })), meta: { onDuplicates: "ADD" } } });
@@ -398,23 +411,58 @@ async function reverseOne(p, mode) {
   playlists.set(nid, { id: nid, name: p.name.slice(0, 238) + " (reversed)", count: got.length, access: p.access === "PUBLIC" ? "PUBLIC" : "UNLISTED", cover: null, owned: true, src: "own" });
   return { s: "ok", text: "Copied as “" + p.name.slice(0, 238) + " (reversed)”, " + n(got.length) + (missing ? ", " + missing + " unavailable" : ""), nid };
 }
+// Finish a playlist whose last attempt failed: in place, re-apply the planned order from wherever it stopped;
+// a half-made copy is deleted and made again.
+async function retryOne(p, plan) {
+  if (plan.nid) {
+    progress("Removing the unfinished copy", 0, 1);
+    try { await api("/playlists/" + enc(plan.nid), { method: "DELETE" }); } catch (e) { if (e.status !== 404) throw e; }
+    playlists.delete(plan.nid); undoLog = undoLog.filter(u => u.pid !== plan.nid);
+    return reverseOne(p, plan.mode, { mode: plan.mode });
+  }
+  if (plan.original) {
+    progress("Reading the playlist", 0, 1);
+    const now = await loadItems(p.id, false), ids = s => s.map(x => x.itemId).sort().join();
+    if (ids(now) !== ids(plan.original)) throw new Error("The playlist was changed since the failed attempt, so it can't be finished safely.");
+    if (!await applyOrder(p.id, plan.original.slice().reverse())) throw new Error("The final order did not check out. Try again.");
+    undoLog.push({ kind: "order", pid: p.id, order: plan.original }); preview.delete(p.id);
+    return { s: "ok", text: "Reversed, " + n(plan.original.length) };
+  }
+  return reverseOne(p, plan.mode, plan);
+}
+const failedList = () => order().filter(p => status.get(p.id)?.s === "err" && status.get(p.id).plan);
+async function process(list, work) {
+  let ok = 0, bad = 0, lastCopy = null;
+  for (const [i, { p, plan, retry }] of list.entries()) {
+    stepPrefix = list.length > 1 ? "Playlist " + (i + 1) + " of " + list.length + " · " : "";
+    status.set(p.id, { s: "work", text: retry ? "Retrying…" : "Working…" }); renderDetail(); renderList();
+    try { const r = await (retry ? retryOne(p, plan) : reverseOne(p, plan.mode, plan)); status.set(p.id, r); ok++; if (r.nid) lastCopy = r.nid; }
+    catch (e) { status.set(p.id, { s: "err", text: e.message || String(e), plan }); bad++; if (e.status === 401 && !auth) return; }
+  }
+  stepPrefix = "";
+  if (list.length === 1 && lastCopy) selected = new Set([lastCopy]);
+  wipe(); cleared = true;
+  const hint = bad ? " Tap “Retry failed” to finish " + (bad === 1 ? "it" : "them") + "." : "";
+  say((list.length === 1 ? (bad ? status.get(list[0].p.id).text : "Done. " + status.get(list[0].p.id).text + ".") : "Finished: " + ok + " done" + (bad ? ", " + bad + " failed" : "") + ".") + hint, bad ? "err" : "ok");
+}
 async function run() {
   const list = order().filter(p => selected.has(p.id)), mode = modeVal;
   if (!list.length) return;
   await task(async () => {
+    // a selected playlist that failed half-way is finished, never reversed a second time
+    const jobs = list.map(p => { const st = status.get(p.id); return st?.s === "err" && st.plan ? { p, plan: st.plan, retry: true } : { p, plan: { mode } }; });
     undoLog = []; status.clear(); cleared = false;
     for (const p of list) status.set(p.id, { s: "wait", text: "Waiting" });
-    let ok = 0, bad = 0, lastCopy = null;
-    for (const [i, p] of list.entries()) {
-      stepPrefix = list.length > 1 ? "Playlist " + (i + 1) + " of " + list.length + " · " : "";
-      status.set(p.id, { s: "work", text: "Working…" }); renderDetail();
-      try { const r = await reverseOne(p, mode); status.set(p.id, r); ok++; if (r.nid) lastCopy = r.nid; }
-      catch (e) { status.set(p.id, { s: "err", text: e.message || String(e) }); bad++; if (e.status === 401 && !auth) return; }
-    }
-    stepPrefix = "";
-    if (list.length === 1 && lastCopy) { selected = new Set([lastCopy]); }
-    wipe(); cleared = true;
-    say(list.length === 1 ? (bad ? status.get(list[0].id).text : "Done. " + status.get(list[0].id).text + ".") : "Finished: " + ok + " done" + (bad ? ", " + bad + " failed" : "") + ".", bad ? "err" : "ok");
+    await process(jobs);
+  });
+}
+async function retryFailed() {
+  const list = failedList();
+  if (!list.length) return;
+  await task(async () => {
+    cleared = false;
+    for (const p of list) status.set(p.id, { s: "wait", text: "Waiting", plan: status.get(p.id).plan });
+    await process(list.map(p => ({ p, plan: status.get(p.id).plan, retry: true })));
   });
 }
 async function doUndo() {
@@ -435,7 +483,7 @@ async function doUndo() {
         preview.delete(u.pid);
       }
     }
-    stepPrefix = ""; undoLog = []; status.clear(); wipe(); cleared = true;
+    stepPrefix = ""; undoLog = []; for (const [k, v] of status) if (v.s !== "err") status.delete(k); wipe(); cleared = true;
     say(skipped.length ? "Undone, except: " + skipped.join(", ") + " (changed in the meantime)." : "Undone. Everything is back as it was.", skipped.length ? "err" : "ok");
   });
 }
@@ -455,7 +503,7 @@ function progress(label, done, total) {
   if (p) p.textContent = prog.label + (total > 1 ? " · " + done + " of " + total : "");
 }
 const fmtDur = d => { const m = /PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/.exec(d || ""); if (!m) return ""; const s = (+m[1] || 0) * 3600 + (+m[2] || 0) * 60 + (+m[3] || 0); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); };
-const coverEl = (p, cls = "cv") => p.cover ? `<img class="${cls}" src="${esc(p.cover)}" alt="" loading="lazy" onerror="this.onerror=null;this.removeAttribute('src')">` : `<span class="${cls}" aria-hidden="true">${esc((p.name || "?").trim().charAt(0).toUpperCase())}</span>`;
+const coverEl = (p, cls = "cv") => p.cover ? `<img class="${cls}" src="${esc(p.cover)}" alt="" loading="lazy" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:this.className}))">` : `<span class="${cls}" aria-hidden="true">${esc((p.name || "?").trim().charAt(0).toUpperCase())}</span>`;
 const GROUPS = [["own", "Created by you"], ["saved", "Saved to your collection"], ["link", "Opened from a link"]];
 const order = () => GROUPS.flatMap(([g]) => [...playlists.values()].filter(p => p.src === g));
 const filtered = () => { const f = $("#q").value.trim().toLowerCase(); return order().filter(p => p.name.toLowerCase().includes(f)); };
@@ -500,7 +548,7 @@ function renderDetail() {
       <label><input type="radio" name="mode" value="copy" ${mode === "copy" ? "checked" : ""}><span>Make reversed ${one ? "copy" : "copies"}<small>Leaves the original alone and creates “… (reversed)” in your account.</small></span></label>
     </fieldset>
     ${foreign && !allForeign && mode === "inplace" ? `<p class="fine" style="margin:0 0 12px">${foreign} of these ${foreign === 1 ? "is" : "are"} not yours and will be copied instead.</p>` : ""}
-    <div class="row"><button class="primary" id="go" ${busy ? "disabled" : ""}>${busy ? "Working…" : one ? "Reverse order" : "Reverse " + sel.length + " playlists"}</button>${undoLog.length && !busy ? `<button id="undo">Undo</button>` : ""}</div>
+    <div class="row"><button class="primary" id="go" ${busy ? "disabled" : ""}>${busy ? "Working…" : one ? "Reverse order" : "Reverse " + sel.length + " playlists"}</button>${failedList().length && !busy ? `<button id="retry">Retry failed (${failedList().length})</button>` : ""}${undoLog.length && !busy ? `<button id="undo">Undo</button>` : ""}</div>
     <div class="prog" ${busy ? "" : "hidden"}><div class="bar"><i id="bar"></i></div><p id="ptext"></p></div>
     <p class="msg ${msg.kind}" id="msg" role="status">${esc(msg.text)}</p>
     ${cleared && !busy ? `<p class="fine" style="margin-top:4px">Nothing from this session is stored in your browser. Your login ends when you close this tab or click “Log out and clear”.</p>` : ""}
@@ -522,7 +570,7 @@ async function refreshPlaylists() {
   catch (e) { listErr = e.message; playlists.clear(); }
   renderList(); renderDetail();
 }
-function selChanged() { status.clear(); msg = { text: "", kind: "" }; cleared = false; showAll = false; renderList(); renderDetail(); }
+function selChanged() { for (const [k, v] of status) if (v.s !== "err") status.delete(k); msg = { text: "", kind: "" }; cleared = false; showAll = false; renderList(); renderDetail(); }
 
 /* ---------- events ---------- */
 $("#cidForm").addEventListener("submit", e => { e.preventDefault(); cid = $("#cid").value.trim(); if (!cid) return; local.set("cid", cid); view(); });
@@ -553,6 +601,7 @@ $("#detail").addEventListener("change", e => { if (e.target.name === "mode") { m
 $("#detail").addEventListener("click", e => {
   if (e.target.closest("#go")) run();
   else if (e.target.closest("#undo")) doUndo();
+  else if (e.target.closest("#retry")) retryFailed();
   else if (e.target.closest("#more")) { showAll = true; renderDetail(); }
 });
 addEventListener("beforeunload", e => { if (busy) { e.preventDefault(); e.returnValue = ""; } });
