@@ -1,0 +1,574 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Playlist Reverser</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: calm, exact utility; says what it will do before it does it.
+   IDEA: flipping a record to the B-side: the same songs, played from the other end.
+   PICTURE: the tool itself, a selectable rail of playlists and a numbered tracklist; empty state shows 1 2 3 turning into 3 2 1.
+   COLOUR and TYPE: near-black ground, white ink, one cyan accent (teal by day); Archivo 800 titles, Archivo body.
+   LAYOUT: slim top bar, then the playlist rail left and the selection right; stacks under 860px. */
+:root{color-scheme:light dark;
+  --bg:light-dark(#f3f4f6,#0b0d10);--panel:light-dark(#ffffff,#14181d);--line:light-dark(#dde1e6,#242a31);
+  --ink:light-dark(#0c0f12,#f2f4f6);--mute:light-dark(#56606b,#909ba8);--acc:light-dark(#007a94,#45dcff);
+  --accInk:light-dark(#ffffff,#03141a);--err:light-dark(#a33a00,#ffb27a);--ok:light-dark(#0f6e47,#6fe3a8)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Archivo,system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip}
+a{color:var(--acc)}
+[hidden]{display:none!important}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px 20px;flex-wrap:wrap;padding:14px max(5vw,16px);border-bottom:1px solid var(--line)}
+.brand{display:flex;align-items:center;gap:12px}
+.brand b{display:block;font-weight:800;font-size:19px;line-height:1.1}
+.brand small{color:var(--mute);font-size:13px}
+.acct{display:flex;align-items:center;gap:10px;flex-wrap:wrap;color:var(--mute);font-size:14px}
+.wrap{max-width:1240px;margin:0 auto;padding:clamp(20px,3vw,40px) max(5vw,16px) 64px}
+h1{font-size:clamp(32px,5vw,50px);line-height:1.05;font-weight:800;letter-spacing:-.02em;margin:0 0 10px;text-wrap:balance}
+h2{font-size:26px;line-height:1.15;font-weight:800;margin:0;text-wrap:balance;overflow-wrap:anywhere}
+h3{font-size:20px;line-height:1.2;font-weight:800;margin:0 0 6px}
+.lead{color:var(--mute);max-width:62ch;margin:0 0 28px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:clamp(18px,3vw,28px)}
+.solo{max-width:760px}
+.choices{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:16px;max-width:900px}
+.choices p{color:var(--mute);margin:0 0 14px}
+.steps{counter-reset:s;list-style:none;padding:0;margin:0 0 22px;display:grid;gap:16px}
+.steps li{counter-increment:s;display:grid;grid-template-columns:34px minmax(0,1fr);gap:12px}
+.steps li::before{content:counter(s);width:30px;height:30px;border-radius:50%;background:var(--acc);color:var(--accInk);display:grid;place-items:center;font-weight:800;font-size:14px}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;align-items:center}
+.row>input{flex:1 1 220px;width:auto}
+code{font:14px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;overflow-wrap:anywhere}
+.box{flex:1 1 260px;padding:11px 12px;background:var(--bg);border:1px solid var(--line);border-radius:10px}
+.f{display:block;font-weight:600;margin-bottom:6px;padding:0}
+input[type=text],input[type=search],input[type=url]{font:inherit;font-size:16px;width:100%;min-height:44px;padding:8px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+button{font:inherit;font-size:15px;min-height:44px;border-radius:999px;padding:0 18px;border:1px solid var(--line);background:transparent;color:var(--ink);cursor:pointer}
+button.primary{background:var(--acc);color:var(--accInk);border-color:transparent;font-weight:600}
+button.link{border:0;padding:0 6px;color:var(--acc);text-decoration:underline;border-radius:6px}
+button.sm{min-height:36px;font-size:14px;padding:0 12px}
+button:disabled{opacity:.5;cursor:not-allowed}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.fine{font-size:14px;color:var(--mute);margin:14px 0 0}
+.msg{margin:14px 0 0;min-height:1.5em}.msg.ok{color:var(--ok)}.msg.err{color:var(--err)}
+.app{display:grid;grid-template-columns:340px minmax(0,1fr);gap:28px;align-items:start}
+.rail{position:sticky;top:16px;max-height:calc(100vh - 32px);display:flex;flex-direction:column}
+.rail form{margin-bottom:16px}
+.selbar{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:8px 0 0;font-size:14px;color:var(--mute)}
+.selbar span{margin-right:auto}
+.rail ul{list-style:none;margin:6px 0 0;padding:0 4px 0 0;overflow:auto;display:grid;gap:2px}
+.gh{display:flex;justify-content:space-between;font-size:13px;font-weight:600;color:var(--mute);padding:12px 8px 4px}
+.pl{display:grid;grid-template-columns:20px 48px minmax(0,1fr);gap:12px;align-items:center;width:100%;border:1px solid transparent;border-radius:12px;padding:8px;min-height:64px;cursor:pointer}
+.pl:hover{background:var(--panel)}
+.pl.on{background:var(--panel);border-color:var(--acc)}
+.pl input{width:20px;height:20px;margin:0;accent-color:var(--acc)}
+.cv{width:48px;height:48px;border-radius:8px;object-fit:cover;background:var(--line);display:grid;place-items:center;font-weight:800;color:var(--mute)}
+.pl .n{display:block;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pl .c{display:block;font-size:13px;color:var(--mute)}
+.note{color:var(--mute);font-size:14px;padding:10px 8px}
+.dh{display:flex;gap:18px;align-items:center}
+.dh .cv{width:96px;height:96px;border-radius:12px;font-size:32px;flex:none}
+.meta{color:var(--mute);font-size:14px;margin:4px 0 0}
+.modes{display:flex;gap:10px;flex-wrap:wrap;margin:22px 0 12px;border:0;padding:0}
+.modes label{display:flex;gap:10px;align-items:flex-start;padding:12px 14px;border:1px solid var(--line);border-radius:12px;cursor:pointer;flex:1 1 230px;background:var(--panel)}
+.modes label:has(input:checked){border-color:var(--acc)}
+.modes label:has(input:disabled){opacity:.55;cursor:not-allowed}
+.modes input{accent-color:var(--acc);width:18px;height:18px;margin:3px 0 0;flex:none}
+.modes small{display:block;color:var(--mute);font-size:14px}
+.prog{margin:16px 0 0}
+.bar{height:8px;border-radius:99px;background:var(--line);overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:var(--acc);transition:width .25s}
+.prog p{margin:6px 0 0;font-size:14px;color:var(--mute);font-variant-numeric:tabular-nums}
+.tl,.sl{list-style:none;padding:0;margin:22px 0 0;border-top:1px solid var(--line)}
+.tl li{display:grid;grid-template-columns:3em minmax(0,1fr) auto;gap:14px;align-items:baseline;padding:10px 4px;border-bottom:1px solid var(--line)}
+.tl .no{text-align:right;font-size:14px;color:var(--mute);font-variant-numeric:tabular-nums}
+.tl .t,.sl .t{display:block;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tl .a{display:block;font-size:14px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tl .d{font-size:14px;color:var(--mute);font-variant-numeric:tabular-nums;white-space:nowrap}
+.sl li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 14px;align-items:baseline;padding:12px 4px;border-bottom:1px solid var(--line)}
+.sl .c{font-size:14px;color:var(--mute)}
+.st{font-size:14px;color:var(--mute);text-align:right}.st.ok{color:var(--ok)}.st.err{color:var(--err)}.st.work{color:var(--acc)}
+@media(max-width:520px){.sl li{grid-template-columns:minmax(0,1fr)}.st{text-align:left}}
+.flip{display:flex;align-items:center;justify-content:center;gap:clamp(12px,3vw,28px);min-height:300px;border:1px dashed var(--line);border-radius:16px;font-weight:800;font-size:clamp(40px,7vw,76px);font-variant-numeric:tabular-nums;color:var(--mute)}
+.flip span:last-child{color:var(--acc)}
+.flip svg{width:clamp(36px,6vw,60px);height:auto;flex:none}
+@media(max-width:860px){.app{grid-template-columns:minmax(0,1fr)}.rail{position:static;max-height:none}.rail ul{max-height:46vh}.dh .cv{width:72px;height:72px}}
+@media(prefers-reduced-motion:no-preference){.tl.anim li{animation:rise .35s ease both;animation-delay:calc(var(--i) * 16ms)}}
+@keyframes rise{from{opacity:0;transform:translateY(6px)}}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="17" fill="var(--acc)"/><circle cx="18" cy="18" r="4" fill="var(--accInk)"/><path d="M9 13h13l-3-3M27 23H14l3 3" fill="none" stroke="var(--accInk)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    <div><b>Playlist Reverser</b><small>for your TIDAL playlists · not made by TIDAL</small></div>
+  </div>
+  <div class="acct" id="acct" hidden><span>Logged in</span><button id="logout">Log out and clear</button></div>
+</header>
+
+<main class="wrap">
+  <section id="setup" hidden>
+    <h1>Flip any playlist end to end</h1>
+    <p class="lead">This page talks to TIDAL directly from your browser. It needs a free TIDAL developer app once, so TIDAL knows where to send you back after login.</p>
+    <div class="card solo">
+      <ol class="steps">
+        <li><div>Open the <a href="https://developer.tidal.com/dashboard" target="_blank" rel="noopener">TIDAL developer dashboard</a>, sign in and create an app.</div></li>
+        <li><div>In the app's settings, add this page's address as a redirect URI:
+          <div class="row"><code class="box" id="ruri"></code><button id="copyUri">Copy</button></div></div></li>
+        <li><div>Turn on the scopes <code>playlists.read</code>, <code>playlists.write</code> and <code>collection.read</code>.</div></li>
+        <li><div>Paste the app's Client ID here. No client secret is needed.</div></li>
+      </ol>
+      <form id="cidForm">
+        <label class="f" for="cid">Client ID</label>
+        <div class="row" style="margin:0"><input type="text" id="cid" autocomplete="off" spellcheck="false" required><button class="primary" type="submit">Save</button></div>
+      </form>
+      <p class="fine">The client ID is the only thing this page keeps in your browser. Your login is never written to disk.</p>
+    </div>
+  </section>
+
+  <section id="connect" hidden>
+    <h1>Flip any playlist end to end</h1>
+    <p class="lead">Reverse the track order of one playlist or many, in place or as new copies. You log in to TIDAL each visit; nothing from your session is kept afterwards.</p>
+    <div class="choices">
+      <form class="card" id="linkStart">
+        <h3>Paste a playlist link</h3>
+        <p>Any TIDAL playlist, yours or someone else's. You log in next so the result can be saved to your account.</p>
+        <label class="f" for="link1">Playlist link</label>
+        <input type="url" id="link1" placeholder="https://tidal.com/playlist/…" autocomplete="off" spellcheck="false">
+        <div class="row"><button class="primary" type="submit">Continue</button></div>
+      </form>
+      <div class="card">
+        <h3>Pick from all your playlists</h3>
+        <p>Log in and choose from every playlist you created or saved. Select one or several.</p>
+        <div class="row"><button class="primary" id="login">Log in with TIDAL</button></div>
+      </div>
+    </div>
+    <p class="msg" id="cmsg" role="status"></p>
+    <p class="fine"><button class="link" id="editCid">Change client ID</button></p>
+  </section>
+
+  <section id="app" class="app" hidden>
+    <aside class="rail">
+      <form id="linkForm">
+        <label class="f" for="link2">Open a playlist link</label>
+        <div class="row" style="margin:0"><input type="url" id="link2" placeholder="https://tidal.com/playlist/…" autocomplete="off" spellcheck="false"><button type="submit">Open</button></div>
+      </form>
+      <label class="f" for="q">All playlists</label>
+      <input type="search" id="q" placeholder="Filter by name" autocomplete="off">
+      <div class="selbar"><span id="selcount">None selected</span><button class="sm" id="all">Select all</button><button class="sm" id="none">Clear</button></div>
+      <ul id="lists"></ul>
+      <button class="link" id="reload" style="align-self:flex-start;margin-top:8px">Reload list</button>
+    </aside>
+    <section id="detail" aria-live="polite"></section>
+  </section>
+</main>
+
+<script>
+{
+const CLIENT_ID = "";  // optional: put your TIDAL client ID here, then nothing at all is stored in the browser
+const API = "https://openapi.tidal.com/v2";
+const TOKEN_URL = "https://auth.tidal.com/v1/oauth2/token";
+const LOGIN_URL = "https://login.tidal.com/authorize";
+const SCOPES = "playlists.read playlists.write collection.read";
+const SHOW = 250;
+
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const b64u = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const uuid = () => crypto.randomUUID ? crypto.randomUUID() : b64u(crypto.getRandomValues(new Uint8Array(18)));
+const qs = o => Object.entries(o).map(([k, v]) => encodeURIComponent(k) + "=" + encodeURIComponent(v)).join("&");
+const enc = encodeURIComponent;
+const n = c => c + (c == 1 ? " track" : " tracks");
+const local = {
+  get(k) { try { return localStorage.getItem("rev." + k); } catch { return null; } },
+  set(k, v) { try { v == null ? localStorage.removeItem("rev." + k) : localStorage.setItem("rev." + k, v); } catch {} }
+};
+const session = {
+  get(k) { try { return JSON.parse(sessionStorage.getItem("rev." + k)); } catch { return null; } },
+  set(k, v) { try { v == null ? sessionStorage.removeItem("rev." + k) : sessionStorage.setItem("rev." + k, JSON.stringify(v)); } catch {} }
+};
+// Remove everything this page ever stored, except the client ID setting.
+function wipe() {
+  for (const s of [() => localStorage, () => sessionStorage]) {
+    try { const st = s(); for (const k of Object.keys(st)) if (k.startsWith("rev.") && k !== "rev.cid") st.removeItem(k); } catch {}
+  }
+}
+class ApiError extends Error { constructor(m, status) { super(m); this.status = status; } }
+
+const redirectUri = location.origin + location.pathname.replace(/index\.html$/, "");
+let cid = CLIENT_ID || local.get("cid") || "";
+let auth = null;                       // tokens live in memory only
+const playlists = new Map();           // id -> {id,name,count,access,cover,owned,src}
+const preview = new Map();             // id -> tracks with titles, for the single-selection view
+const status = new Map();              // id -> {s,text}
+let selected = new Set(), busy = false, undoLog = [], modeVal = "inplace", msg = { text: "", kind: "" }, prog = null, showAll = false, anim = false, cleared = false, listErr = "";
+
+/* ---------- login: OAuth 2.1 authorization code + PKCE ---------- */
+async function login() {
+  const v = b64u(crypto.getRandomValues(new Uint8Array(48)));
+  const challenge = b64u(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(v)));
+  const state = b64u(crypto.getRandomValues(new Uint8Array(16)));
+  session.set("pkce", { v, state });
+  location.href = LOGIN_URL + "?" + qs({ response_type: "code", client_id: cid, redirect_uri: redirectUri, scope: SCOPES, code_challenge: challenge, code_challenge_method: "S256", state });
+}
+async function tokenRequest(p) {
+  const r = await fetch(TOKEN_URL, { method: "POST", cache: "no-store", headers: { "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8" }, body: new URLSearchParams({ client_id: cid, ...p }) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || !j.access_token) throw new Error(j.error_description || j.error || "Login failed (" + r.status + ")");
+  auth = { access: j.access_token, refresh: j.refresh_token || auth?.refresh || null, exp: Date.now() + ((j.expires_in || 3600) - 60) * 1000 };
+}
+async function handleCallback() {
+  const q = new URLSearchParams(location.search);
+  if (!q.has("code") && !q.has("error")) return;
+  history.replaceState(null, "", location.pathname);
+  const p = session.get("pkce"); session.set("pkce", null);
+  if (q.get("error")) { session.set("pending", null); throw new Error("TIDAL said: " + (q.get("error_description") || q.get("error"))); }
+  if (!p || p.state !== q.get("state")) throw new Error("The login could not be matched to this page. Please log in again.");
+  await tokenRequest({ grant_type: "authorization_code", code: q.get("code"), code_verifier: p.v, redirect_uri: redirectUri, scope: SCOPES });
+}
+async function token(force) {
+  if (!auth) throw new ApiError("Please log in first.", 401);
+  if (force || Date.now() > auth.exp) {
+    try { if (!auth.refresh) throw 0; await tokenRequest({ grant_type: "refresh_token", refresh_token: auth.refresh, scope: SCOPES }); }
+    catch { logout("Your TIDAL session ended. Please log in again."); throw new ApiError("Your TIDAL session ended. Please log in again.", 401); }
+  }
+  return auth.access;
+}
+function logout(why) {
+  auth = null; playlists.clear(); preview.clear(); status.clear(); selected = new Set(); undoLog = []; msg = { text: "", kind: "" };
+  wipe(); view();
+  $("#cmsg").textContent = typeof why === "string" ? why : ""; $("#cmsg").className = "msg err";
+}
+
+/* ---------- API ---------- */
+async function api(path, { method = "GET", body } = {}) {
+  const url = path.startsWith("http") ? path : API + path;
+  const key = method === "GET" ? null : uuid();  // same key on every retry, so a retried write is never applied twice
+  let refreshed = false, refreshNow = false;
+  for (let attempt = 0; ; attempt++) {
+    const headers = { Authorization: "Bearer " + await token(refreshNow), Accept: "application/vnd.api+json" };
+    refreshNow = false;
+    if (body) headers["Content-Type"] = "application/vnd.api+json";
+    if (key) headers["Idempotency-Key"] = key;
+    let r;
+    try { r = await fetch(url, { method, headers, cache: "no-store", body: body ? JSON.stringify(body) : undefined }); }
+    catch { if (attempt < 4) { await sleep(800 * 2 ** attempt); continue; } throw new ApiError("Could not reach TIDAL. Check your connection.", 0); }
+    if (r.status === 401 && !refreshed) { refreshed = refreshNow = true; continue; }
+    if ((r.status === 429 || r.status >= 500) && attempt < 6) {
+      const ra = Number(r.headers.get("Retry-After"));
+      await sleep(ra > 0 ? ra * 1000 : 1000 * 2 ** attempt); continue;
+    }
+    const text = await r.text();
+    let j = {}; try { j = text ? JSON.parse(text) : {}; } catch {}
+    if (!r.ok) {
+      const d = (j.errors || []).map(e => e.detail || e.title || e.code).filter(Boolean).join("; ");
+      throw new ApiError((d || r.statusText || "Request failed") + " (" + r.status + ")", r.status);
+    }
+    return j;
+  }
+}
+function nextUrl(prev, next) {
+  if (next.startsWith("http")) return next;
+  if (next.startsWith("?")) return prev.split("?")[0] + next;
+  return next.startsWith("/") ? next : "/" + next;
+}
+async function pageAll(url, out, inc) {
+  for (let i = 0; url && i < 2000; i++) {
+    const j = await api(url);
+    out.push(...(Array.isArray(j.data) ? j.data : j.data ? [j.data] : []));
+    for (const x of j.included || []) inc.set(x.type + ":" + x.id, x);
+    url = j.links?.next ? nextUrl(url, j.links.next) : null;
+  }
+}
+// Try each include in turn; an include TIDAL rejects (400) falls back to a simpler one.
+async function pageTry(base, includes, extra = {}) {
+  for (const include of includes) {
+    const out = [], inc = new Map();
+    try { await pageAll(base + "?" + qs(include ? { ...extra, include } : extra), out, inc); return { out, inc }; }
+    catch (e) { if (e.status !== 400 || !include) throw e; }
+  }
+}
+function coverOf(p, inc) {
+  let r = p?.relationships?.coverArt?.data; r = Array.isArray(r) ? r[0] : r;
+  const files = (r && inc.get(r.type + ":" + r.id)?.attributes?.files) || [];
+  const f = files.slice().sort((a, b) => (a.meta?.width || 0) - (b.meta?.width || 0)).find(f => (f.meta?.width || 0) >= 160) || files[0];
+  return f?.href || null;
+}
+const toPl = (p, inc, extra) => ({ id: p.id, name: p.attributes?.name || "Untitled playlist", count: p.attributes?.numberOfItems, access: p.attributes?.accessType, cover: coverOf(p, inc), ...extra });
+
+async function loadPlaylists() {
+  const keep = [...playlists.values()].filter(p => p.src === "link");
+  playlists.clear(); listErr = "";
+  const own = await pageTry("/playlists", ["coverArt", ""], { "filter[owners.id]": "me", sort: "-lastModifiedAt" });
+  for (const p of own.out) playlists.set(p.id, toPl(p, own.inc, { owned: true, src: "own" }));
+  try {
+    const saved = await pageTry("/userCollectionPlaylists/me/relationships/items", ["items.coverArt", "items", ""], { collectionView: "FLAT" });
+    for (const d of saved.out) {
+      if (d.type !== "playlists" || playlists.has(d.id)) continue;
+      const p = saved.inc.get("playlists:" + d.id);
+      playlists.set(d.id, p ? toPl(p, saved.inc, { owned: false, src: "saved" }) : { id: d.id, name: "Saved playlist", owned: false, src: "saved" });
+    }
+  } catch (e) { listErr = "Saved playlists could not be loaded (" + e.message + "). Check that your TIDAL app has the collection.read scope."; }
+  for (const p of keep) if (!playlists.has(p.id)) playlists.set(p.id, p);
+  for (const id of [...selected]) if (!playlists.has(id)) selected.delete(id);
+}
+async function loadItems(pid, withInfo) {
+  const { out, inc } = await pageTry("/playlists/" + enc(pid) + "/relationships/items", withInfo ? ["items.artists", "items", ""] : [""]);
+  return out.map(d => {
+    const t = inc.get(d.type + ":" + d.id), a = t?.attributes || {};
+    const artists = (t?.relationships?.artists?.data || []).map(x => inc.get("artists:" + x.id)?.attributes?.name).filter(Boolean).join(", ");
+    return { id: d.id, type: d.type, itemId: d.meta?.itemId, title: a.title ? a.title + (a.version ? " (" + a.version + ")" : "") : null, artists, dur: a.duration };
+  });
+}
+function parseLink(s) {
+  s = (s || "").trim();
+  const m = /playlist\/([A-Za-z0-9-]{6,})/i.exec(s) || /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i.exec(s);
+  return m ? m[1] : null;
+}
+async function openLink(id) {
+  if (!playlists.has(id)) {
+    let j;
+    try { j = await api("/playlists/" + enc(id) + "?include=coverArt"); }
+    catch (e) { if (e.status === 400) j = await api("/playlists/" + enc(id)); else throw e.status === 404 ? new Error("That playlist was not found. Check the link, or it may be private.") : e; }
+    const inc = new Map((j.included || []).map(x => [x.type + ":" + x.id, x]));
+    playlists.set(id, toPl(j.data, inc, { owned: false, src: "link" }));
+  }
+  selected = new Set([id]); status.clear(); msg = { text: "", kind: "" }; cleared = false;
+  renderList(); renderDetail();
+}
+
+/* ---------- reordering ---------- */
+const same = (a, b) => a.length === b.length && a.every((x, i) => x.itemId === b[i].itemId);
+let stepPrefix = "";
+async function moveToEnd(pid, list, size, label) {
+  for (let i = 0; i < list.length; i += size) {
+    await api("/playlists/" + enc(pid) + "/relationships/items", { method: "PATCH", body: { data: list.slice(i, i + size).map(x => ({ id: x.id, type: x.type, meta: { itemId: x.itemId } })) } });
+    progress(label, Math.min(i + size, list.length), list.length);
+    await sleep(120);
+  }
+}
+// Moving every item to the end, in target order, leaves exactly the target order. Then read it back to be sure.
+async function applyOrder(pid, target) {
+  await moveToEnd(pid, target, 20, "Moving tracks");
+  progress("Checking the new order", 1, 1);
+  if (same(await loadItems(pid, false), target)) return true;
+  await moveToEnd(pid, target, 1, "Fixing the order one track at a time");
+  progress("Checking the new order", 1, 1);
+  return same(await loadItems(pid, false), target);
+}
+async function reverseOne(p, mode) {
+  progress("Reading the playlist", 0, 1);
+  const items = await loadItems(p.id, false);
+  if (items.length < 2) return { s: "ok", text: "Nothing to reverse (" + n(items.length) + ")" };
+  if (mode === "inplace" && p.owned) {
+    if (items.some(x => !x.itemId)) throw new Error("TIDAL did not return the item IDs needed for reordering.");
+    const target = items.slice().reverse();
+    if (!await applyOrder(p.id, target)) throw new Error("The final order did not check out. Reload and try again.");
+    undoLog.push({ kind: "order", pid: p.id, order: items });
+    preview.delete(p.id);
+    return { s: "ok", text: "Reversed, " + n(items.length) };
+  }
+  const target = items.slice().reverse(), key = x => x.type + ":" + x.id;
+  progress("Creating the copy", 0, 1);
+  const res = await api("/playlists", { method: "POST", body: { data: { type: "playlists", attributes: {
+    name: p.name.slice(0, 238) + " (reversed)", description: ("Reversed copy of " + p.name).slice(0, 500), accessType: p.access === "PUBLIC" ? "PUBLIC" : "UNLISTED" } } } });
+  const nid = res.data?.id;
+  if (!nid) throw new Error("TIDAL did not return the new playlist.");
+  undoLog.push({ kind: "copy", pid: nid, from: p.id });
+  for (let i = 0; i < target.length; i += 50) {
+    await api("/playlists/" + enc(nid) + "/relationships/items", { method: "POST", body: { data: target.slice(i, i + 50).map(x => ({ id: x.id, type: x.type })), meta: { onDuplicates: "ADD" } } });
+    progress("Adding tracks to the copy", Math.min(i + 50, target.length), target.length);
+    await sleep(120);
+  }
+  progress("Checking the copy", 1, 1);
+  const got = await loadItems(nid, false);
+  if (got.map(key).join() !== target.map(key).join()) {
+    const pool = new Map();
+    for (const g of got) { if (!pool.has(key(g))) pool.set(key(g), []); pool.get(key(g)).push(g); }
+    const want = [];
+    for (const t of target) { const q = pool.get(key(t)); if (q?.length) want.push(q.shift()); }
+    for (const q of pool.values()) want.push(...q);
+    if (want.length > 1 && !same(got, want)) await applyOrder(nid, want);
+  }
+  const missing = Math.max(0, target.length - got.length);
+  playlists.set(nid, { id: nid, name: p.name.slice(0, 238) + " (reversed)", count: got.length, access: p.access === "PUBLIC" ? "PUBLIC" : "UNLISTED", cover: null, owned: true, src: "own" });
+  return { s: "ok", text: "Copied as “" + p.name.slice(0, 238) + " (reversed)”, " + n(got.length) + (missing ? ", " + missing + " unavailable" : ""), nid };
+}
+async function run() {
+  const list = order().filter(p => selected.has(p.id)), mode = modeVal;
+  if (!list.length) return;
+  await task(async () => {
+    undoLog = []; status.clear(); cleared = false;
+    for (const p of list) status.set(p.id, { s: "wait", text: "Waiting" });
+    let ok = 0, bad = 0, lastCopy = null;
+    for (const [i, p] of list.entries()) {
+      stepPrefix = list.length > 1 ? "Playlist " + (i + 1) + " of " + list.length + " · " : "";
+      status.set(p.id, { s: "work", text: "Working…" }); renderDetail();
+      try { const r = await reverseOne(p, mode); status.set(p.id, r); ok++; if (r.nid) lastCopy = r.nid; }
+      catch (e) { status.set(p.id, { s: "err", text: e.message || String(e) }); bad++; if (e.status === 401 && !auth) return; }
+    }
+    stepPrefix = "";
+    if (list.length === 1 && lastCopy) { selected = new Set([lastCopy]); }
+    wipe(); cleared = true;
+    say(list.length === 1 ? (bad ? status.get(list[0].id).text : "Done. " + status.get(list[0].id).text + ".") : "Finished: " + ok + " done" + (bad ? ", " + bad + " failed" : "") + ".", bad ? "err" : "ok");
+  });
+}
+async function doUndo() {
+  await task(async () => {
+    const log = undoLog.slice().reverse(), skipped = [];
+    for (const [i, u] of log.entries()) {
+      stepPrefix = "Undo " + (i + 1) + " of " + log.length + " · ";
+      if (u.kind === "copy") {
+        progress("Deleting the copy", 0, 1);
+        await api("/playlists/" + enc(u.pid), { method: "DELETE" });
+        playlists.delete(u.pid); preview.delete(u.pid);
+        if (selected.delete(u.pid) && !selected.size) selected.add(u.from);
+      } else {
+        progress("Reading the playlist", 0, 1);
+        const now = await loadItems(u.pid, false), ids = s => s.map(x => x.itemId).sort().join();
+        if (ids(now) !== ids(u.order)) { skipped.push(playlists.get(u.pid)?.name || u.pid); continue; }
+        if (!await applyOrder(u.pid, u.order)) skipped.push(playlists.get(u.pid)?.name || u.pid);
+        preview.delete(u.pid);
+      }
+    }
+    stepPrefix = ""; undoLog = []; status.clear(); wipe(); cleared = true;
+    say(skipped.length ? "Undone, except: " + skipped.join(", ") + " (changed in the meantime)." : "Undone. Everything is back as it was.", skipped.length ? "err" : "ok");
+  });
+}
+async function task(fn) {
+  if (busy) return;
+  busy = true; say(""); renderList(); renderDetail();
+  try { await fn(); anim = true; }
+  catch (e) { say(e.message || String(e), "err"); }
+  finally { busy = false; prog = null; if (auth) { renderList(); renderDetail(); } }
+}
+
+/* ---------- view ---------- */
+function say(text, kind = "") { msg = { text, kind }; const m = $("#msg"); if (m) { m.textContent = text; m.className = "msg " + kind; } }
+function progress(label, done, total) {
+  prog = { label: stepPrefix + label, done, total }; const b = $("#bar"), p = $("#ptext");
+  if (b) b.style.width = (total ? 100 * done / total : 0) + "%";
+  if (p) p.textContent = prog.label + (total > 1 ? " · " + done + " of " + total : "");
+}
+const fmtDur = d => { const m = /PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/.exec(d || ""); if (!m) return ""; const s = (+m[1] || 0) * 3600 + (+m[2] || 0) * 60 + (+m[3] || 0); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); };
+const coverEl = (p, cls = "cv") => p.cover ? `<img class="${cls}" src="${esc(p.cover)}" alt="" loading="lazy" onerror="this.onerror=null;this.removeAttribute('src')">` : `<span class="${cls}" aria-hidden="true">${esc((p.name || "?").trim().charAt(0).toUpperCase())}</span>`;
+const GROUPS = [["own", "Created by you"], ["saved", "Saved to your collection"], ["link", "Opened from a link"]];
+const order = () => GROUPS.flatMap(([g]) => [...playlists.values()].filter(p => p.src === g));
+const filtered = () => { const f = $("#q").value.trim().toLowerCase(); return order().filter(p => p.name.toLowerCase().includes(f)); };
+
+function view() {
+  const hasCid = !!cid, inn = !!auth;
+  $("#setup").hidden = hasCid; $("#connect").hidden = !hasCid || inn; $("#app").hidden = !hasCid || !inn; $("#acct").hidden = !inn;
+  $("#ruri").textContent = redirectUri; $("#cid").value = cid;
+  if (hasCid && inn) { renderList(); renderDetail(); }
+}
+function renderList() {
+  const list = filtered(), f = $("#q").value.trim();
+  $("#selcount").textContent = selected.size ? selected.size + " selected" : "None selected";
+  $("#all").disabled = $("#none").disabled = busy;
+  if (!playlists.size) { $("#lists").innerHTML = `<li class="note">${esc(listErr || "No playlists found.")}</li>`; return; }
+  $("#lists").innerHTML = (!list.length ? `<li class="note">No playlist matches “${esc(f)}”.</li>` : GROUPS.map(([g, label]) => {
+    const L = list.filter(p => p.src === g);
+    return !L.length ? "" : `<li class="gh"><span>${label}</span><span>${L.length}</span></li>` + L.map(p => {
+      const on = selected.has(p.id), st = status.get(p.id);
+      return `<li><label class="pl${on ? " on" : ""}"><input type="checkbox" data-id="${esc(p.id)}" ${on ? "checked" : ""} ${busy ? "disabled" : ""}>${coverEl(p)}<span><span class="n">${esc(p.name)}</span><span class="c">${p.count != null ? esc(n(p.count)) : ""}${p.owned ? "" : (p.count != null ? " · " : "") + "copy only"}${st && st.s !== "wait" ? " · " + (st.s === "ok" ? "done" : st.s === "err" ? "failed" : "working") : ""}</span></span></label></li>`;
+    }).join("");
+  }).join("")) + (listErr ? `<li class="note">${esc(listErr)}</li>` : "");
+}
+function renderDetail() {
+  const d = $("#detail"), sel = order().filter(p => selected.has(p.id));
+  if (!sel.length) {
+    d.innerHTML = `<div class="flip" aria-label="Select a playlist to reverse"><span>1 2 3</span><svg viewBox="0 0 60 40" aria-hidden="true"><path d="M4 12h46l-8-8M56 28H10l8 8" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg><span>3 2 1</span></div>
+      <p class="fine">Tick one or more playlists, or open one by its link. Playlists you created can be reversed in place; everything else is reversed into a new copy in your account.</p>
+      ${msg.text ? `<p class="msg ${msg.kind}" id="msg" role="status">${esc(msg.text)}</p>` : ""}`;
+    return;
+  }
+  const one = sel.length === 1 ? sel[0] : null, foreign = sel.filter(p => !p.owned).length, allForeign = foreign === sel.length;
+  const mode = allForeign ? "copy" : modeVal, total = sel.reduce((s, p) => s + (p.count || 0), 0);
+  const tracks = one && preview.get(one.id);
+  if (one && !tracks && !busy) loadPreview(one.id);
+  const rows = tracks ? (showAll ? tracks : tracks.slice(0, SHOW)).map((t, i) => `<li style="--i:${Math.min(i, 30)}"><span class="no">${i + 1}</span><span><span class="t">${esc(t.title || (t.type === "videos" ? "Video " : "Track ") + t.id)}</span>${t.artists ? `<span class="a">${esc(t.artists)}</span>` : ""}</span><span class="d">${esc(fmtDur(t.dur))}</span></li>`).join("") : "";
+  const statusList = !one || (status.size && status.get(one.id)?.s === "err") ? `<ol class="sl">${sel.map(p => { const st = status.get(p.id); return `<li><span><span class="t">${esc(p.name)}</span><span class="c">${p.count != null ? esc(n(p.count)) : ""}${p.owned ? "" : " · not yours, will be copied"}</span></span><span class="st ${st ? esc(st.s) : ""}">${esc(st ? st.text : "Ready")}</span></li>`; }).join("")}</ol>` : "";
+  d.innerHTML = `
+    <div class="dh">${one ? coverEl(one, "cv") : ""}<div><h2>${one ? esc(one.name) : sel.length + " playlists selected"}</h2><p class="meta">${one ? (tracks ? n(tracks.length) : one.count != null ? esc(n(one.count)) : "") + (one.owned ? (one.access ? " · " + esc(one.access.toLowerCase()) : "") : " · not yours, so it will be copied") : (total ? n(total) + " in total" : "")}</p></div></div>
+    <fieldset class="modes" ${busy ? "disabled" : ""}><legend class="f" style="width:100%">How to reverse</legend>
+      <label><input type="radio" name="mode" value="inplace" ${mode === "inplace" ? "checked" : ""} ${allForeign ? "disabled" : ""}><span>Reverse in place<small>${allForeign ? "Only possible for playlists you created." : "Reorders " + (one ? "it" : "them") + ". You can undo right after."}</small></span></label>
+      <label><input type="radio" name="mode" value="copy" ${mode === "copy" ? "checked" : ""}><span>Make reversed ${one ? "copy" : "copies"}<small>Leaves the original alone and creates “… (reversed)” in your account.</small></span></label>
+    </fieldset>
+    ${foreign && !allForeign && mode === "inplace" ? `<p class="fine" style="margin:0 0 12px">${foreign} of these ${foreign === 1 ? "is" : "are"} not yours and will be copied instead.</p>` : ""}
+    <div class="row"><button class="primary" id="go" ${busy ? "disabled" : ""}>${busy ? "Working…" : one ? "Reverse order" : "Reverse " + sel.length + " playlists"}</button>${undoLog.length && !busy ? `<button id="undo">Undo</button>` : ""}</div>
+    <div class="prog" ${busy ? "" : "hidden"}><div class="bar"><i id="bar"></i></div><p id="ptext"></p></div>
+    <p class="msg ${msg.kind}" id="msg" role="status">${esc(msg.text)}</p>
+    ${cleared && !busy ? `<p class="fine" style="margin-top:4px">Nothing from this session is stored in your browser. Your login ends when you close this tab or click “Log out and clear”.</p>` : ""}
+    ${statusList}
+    ${one && !statusList ? (tracks ? `<ol class="tl ${anim ? "anim" : ""}">${rows}</ol>${!showAll && tracks.length > SHOW ? `<div class="row"><button id="more">Show all ${tracks.length} tracks</button></div>` : ""}` : `<p class="note">Loading tracks…</p>`) : ""}`;
+  if (busy && prog) progress(prog.label.slice(stepPrefix.length), prog.done, prog.total);
+  anim = false;
+}
+const loading = new Set();
+async function loadPreview(id) {
+  if (loading.has(id)) return; loading.add(id);
+  try { const t = await loadItems(id, true); preview.set(id, t); const p = playlists.get(id); if (p) p.count = t.length; anim = true; }
+  catch (e) { preview.set(id, []); say(e.message, "err"); }
+  finally { loading.delete(id); if (!busy && auth) { renderList(); renderDetail(); } }
+}
+async function refreshPlaylists() {
+  $("#lists").innerHTML = `<li class="note">Loading your playlists…</li>`;
+  try { await loadPlaylists(); }
+  catch (e) { listErr = e.message; playlists.clear(); }
+  renderList(); renderDetail();
+}
+function selChanged() { status.clear(); msg = { text: "", kind: "" }; cleared = false; showAll = false; renderList(); renderDetail(); }
+
+/* ---------- events ---------- */
+$("#cidForm").addEventListener("submit", e => { e.preventDefault(); cid = $("#cid").value.trim(); if (!cid) return; local.set("cid", cid); view(); });
+$("#copyUri").addEventListener("click", async e => { try { await navigator.clipboard.writeText(redirectUri); e.target.textContent = "Copied"; } catch { e.target.textContent = "Select and copy it"; } });
+const fail = m => { $("#cmsg").textContent = m; $("#cmsg").className = "msg err"; };
+$("#login").addEventListener("click", () => { session.set("pending", null); login().catch(e => fail(e.message)); });
+$("#linkStart").addEventListener("submit", e => {
+  e.preventDefault(); const id = parseLink($("#link1").value);
+  if (!id) return fail("That does not look like a TIDAL playlist link. It should contain /playlist/ followed by an ID.");
+  session.set("pending", id); login().catch(err => fail(err.message));
+});
+$("#linkForm").addEventListener("submit", async e => {
+  e.preventDefault(); if (busy) return; const id = parseLink($("#link2").value);
+  if (!id) { say("That does not look like a TIDAL playlist link. It should contain /playlist/ followed by an ID.", "err"); return; }
+  try { await openLink(id); $("#link2").value = ""; } catch (err) { say(err.message, "err"); }
+});
+$("#editCid").addEventListener("click", () => { cid = ""; local.set("cid", null); view(); });
+$("#logout").addEventListener("click", () => logout());
+$("#q").addEventListener("input", renderList);
+$("#reload").addEventListener("click", () => { if (!busy) refreshPlaylists(); });
+$("#all").addEventListener("click", () => { for (const p of filtered()) selected.add(p.id); selChanged(); });
+$("#none").addEventListener("click", () => { selected = new Set(); selChanged(); });
+$("#lists").addEventListener("change", e => {
+  const id = e.target.dataset?.id; if (!id || busy) return;
+  e.target.checked ? selected.add(id) : selected.delete(id); selChanged();
+});
+$("#detail").addEventListener("change", e => { if (e.target.name === "mode") { modeVal = e.target.value; renderDetail(); } });
+$("#detail").addEventListener("click", e => {
+  if (e.target.closest("#go")) run();
+  else if (e.target.closest("#undo")) doUndo();
+  else if (e.target.closest("#more")) { showAll = true; renderDetail(); }
+});
+addEventListener("beforeunload", e => { if (busy) { e.preventDefault(); e.returnValue = ""; } });
+
+(async () => {
+  try { localStorage.removeItem("rev.auth"); localStorage.removeItem("rev.mode"); localStorage.removeItem("rev.pkce"); } catch {}
+  try { await handleCallback(); }
+  catch (e) { view(); fail(e.message); return; }
+  view();
+  if (cid && auth) {
+    const pending = session.get("pending"); session.set("pending", null);
+    await refreshPlaylists();
+    if (pending) { try { await openLink(pending); } catch (e) { say(e.message, "err"); } }
+  }
+})();
+}
+</script>
+</body>
+</html>
